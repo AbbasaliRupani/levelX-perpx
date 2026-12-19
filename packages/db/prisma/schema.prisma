@@ -1,0 +1,85 @@
+generator client {
+    provider = "prisma-client"
+    output   = "../generated/prisma"
+}
+
+datasource db {
+    provider = "postgresql"
+}
+
+model User {
+    id          String  @id @default(uuid())
+    username    String  @unique
+    password    String
+    orders      Order[]
+    maker_fills Fill[]  @relation("maker_user")
+    taker_fills Fill[]  @relation("taker_user")
+}
+
+model Market {
+    id        String  @id @default(uuid())
+    slug      String  @unique
+    image_url String
+    orders    Order[]
+    fills     Fill[]
+}
+
+model Order {
+    id             String       @id @default(uuid())
+    user_id        String
+    market_id      String
+    order_type     Order_type
+    side           Side
+    price          String
+    slippage       Int?
+    qty            String
+    initial_margin String
+    leverage       Int          @default(1)
+    filled_qty     String       @default("0")
+    status         Order_status @default(open)
+    created_at     DateTime     @default(now())
+    updated_at     DateTime     @updatedAt()
+    maker_fills    Fill[]       @relation("maker_order")
+    taker_fills    Fill[]       @relation("taker_order")
+    user           User         @relation(fields: [user_id], references: [id])
+    market         Market       @relation(fields: [market_id], references: [id])
+
+    @@index([user_id])
+    @@index([market_id, status])
+}
+
+model Fill {
+    id             String   @id @default(uuid())
+    maker_id       String
+    taker_id       String
+    qty            String
+    price          String
+    maker_order_id String
+    taker_order_id String
+    market_id      String
+    created_at     DateTime @default(now())
+    market         Market   @relation(fields: [market_id], references: [id])
+    taker_order    Order    @relation("taker_order", fields: [taker_order_id], references: [id])
+    maker_order    Order    @relation("maker_order", fields: [maker_order_id], references: [id])
+    taker_user     User     @relation("taker_user", fields: [taker_id], references: [id])
+    maker_user     User     @relation("maker_user", fields: [maker_id], references: [id])
+
+    @@index([market_id, created_at])
+}
+
+enum Order_status {
+    filled
+    partially_filled
+    cancelled
+    open
+}
+
+enum Side {
+    bid
+    ask
+}
+
+enum Order_type {
+    market
+    limit
+}

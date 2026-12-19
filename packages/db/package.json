@@ -1,0 +1,15 @@
+{
+  "name": "db",
+  "private": true,
+  "devDependencies": {
+    "@types/bun": "latest",
+    "prisma": "^7.10.1"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "@prisma/client": "^7.0.0",
+    "pg": "^8.23.1"
+  }
+}

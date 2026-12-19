@@ -1,0 +1,119 @@
+import express from "express";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcrypt";
+import { authMiddleware } from "./middleware";
+import { prisma } from "./db";
+import { loopback } from "./loopback";
+import { toScaled, USD_DECIMALS } from "commons";
+
+const app = express();
+app.use(express.json());
+
+app.post("/api/v1/signup", async (req, res) => {
+  const { username, password } = req.body;
+  if (!username || !password) {
+    res.status(411).json({ message: "Username and password required" });
+    return;
+  }
+  const existing = await prisma.user.findUnique({
+    where: { username },
+  });
+  if (existing) {
+    res.status(409).json({
+      message: "username already taken",
+    });
+    return;
+  }
+  try {
+    const hashed = await bcrypt.hash(password, 10);
+    const user = await prisma.user.create({
+      data: { username, password: hashed },
+    });
+    res.json({
+      id: user.id,
+    });
+  } catch (error) {
+    res.status(409).json({ message: "couldnt create your id" });
+  }
+});
+
+app.post("/api/v1/signin", async (req, res) => {
+  const { username, password } = req.body;
+  const user = await prisma.user.findUnique({
+    where: {
+      username,
+    },
+  });
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    res.status(403).json({
+      message: "incorrect credentials",
+    });
+    return;
+  }
+
+  const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET!);
+  res.json({ token });
+});
+
+app.post("/api/v1/admin", async (req, res) => {
+  const { symbol, image_url } = req.body;
+  const token = req.headers.token;
+  if (token != process.env.ADMIN_SECRET) {
+    res.status(403).json({ message: "invalid Admin cred" });
+    return;
+  }
+  const response = await prisma.market.create({
+    data: {
+      slug: symbol,
+      image_url,
+    },
+  });
+  const queueLoopbackResponse = await loopback({
+    messageType: "create_market",
+    market_id: response.id,
+  });
+  res.json({
+    id: response.id,
+  });
+});
+
+app.post("/api/v1/onramp", authMiddleware, async (req, res) => {
+  const userId = req.userId;
+  if (!userId) {
+    res.status(401).json({ message: "unauthorized" });
+    return;
+  }
+  const raw = req.body.amount;
+
+  if (typeof raw !== "number" && typeof raw !== "string") {
+    res.status(400).json({ message: "amount is required" });
+    return;
+  }
+  const amount = String(raw).trim();
+
+  let scaled: bigint;
+  try {
+    scaled = toScaled(amount, USD_DECIMALS);
+  } catch {
+    res.status(400).json({ message: "invalid amount" });
+    return;
+  }
+
+  if (scaled <= 0n) {
+    res.status(400).json({ message: "amount must be greater than 0" });
+    return;
+  }
+  const queueLoopbackResponse = await loopback({
+    messageType: "onramp",
+    user_id: userId,
+    amount: req.body.amount.toString(),
+  });
+  console.log(queueLoopbackResponse);
+});
+
+app.post("/api/v1/order", authMiddleware, (req, res) => {
+  const user = req.userId;
+  const { marketId, price, qty, side } = req.body;
+});
+
+app.listen(3000);
