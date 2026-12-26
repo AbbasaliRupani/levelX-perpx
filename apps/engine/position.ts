@@ -54,7 +54,7 @@ export function apply_fill(
   const closed_signed = current.qty > 0n ? close : -close;
   const realized = price * closed_signed - cost_part;
 
-  const slice_close = close === abs_delta ? slice : (slice * close) / abs_delta;
+  const slice_close = close === abs_delta ? slice : (slice * close) / abs_delta; //slice is the margin which comes with the user's order.
   const slice_open = slice - slice_close;
 
   const new_qty = current.qty + delta;

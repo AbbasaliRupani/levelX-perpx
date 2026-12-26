@@ -1,8 +1,8 @@
 import { ceil_div, type Side } from "commons";
-import { balances, order_margin, orderbooks, positions} from "../state";
+import { balances, order_margin, orderbooks } from "../state";
 import { match_order, type Time_in_force } from "../matching";
 import { market_limit_price } from "../market";
-import { release, take_slice } from "../settlement";
+import { release, settle_fill, take_slice } from "../settlement";
 
 type Order_base = {
   message_type: "create_order";
@@ -92,7 +92,12 @@ export function handle_create_order(
   }
   balance.available -= margin;
   balance.locked += margin;
-  order_margin.set(msg.order_id,{user_id:msg.user_id,margin,open_qty:qty});
+  order_margin.set(msg.order_id, {
+    user_id: msg.user_id,
+    margin,
+    open_qty: qty,
+    leverage,
+  });
 
   const result = match_order(book, {
     order_id: msg.order_id,
@@ -102,31 +107,37 @@ export function handle_create_order(
     qty,
     time_in_force,
   });
-  for (const id of result.self_trade_cancels){
+  for (const id of result.self_trade_cancels) {
     release(id);
   }
-//  for (const fill of result.fills){
-//   const maker_key = fill.maker_user_id + ":" + msg.market_id;
-//   const taker_key = fill.taker_user_id + ":" + msg.market_id;
+ 
+  const maker_side: Side = msg.side === "bid" ? "ask" : "bid";
 
-//   const maker_slice = take_slice(fill.maker_order_id,fill.qty);
-//   const taker_slice = take_slice(fill.taker_order_id,fill.qty);
-
-//   position_margin.set(maker_key,(position_margin.get(maker_key)?? 0n) + maker_slice);
-//   position_margin.set(taker_key,(position_margin.get(taker_key)?? 0n) + taker_slice);
-//  }
-
-const maker_side: Side = msg.side === "bid" ? "ask" : "bid";
-
-for (const fill of result.fills) {
-    settle_fill(fill.maker_user_id, msg.market_id, maker_side, fill.price, fill.qty,
-                take_slice(fill.maker_order_id, fill.qty));
-    settle_fill(fill.taker_user_id, msg.market_id, msg.side, fill.price, fill.qty,
-                take_slice(fill.taker_order_id, fill.qty));
-}
- if(result.remaining_qty > 0n && !result.rested){
-  release(msg.order_id)
- }
+  for (const fill of result.fills) {
+    const maker = take_slice(fill.maker_order_id, fill.qty);
+    settle_fill(
+      fill.maker_user_id,
+      msg.market_id,
+      maker_side,
+      fill.price,
+      fill.qty,
+      maker.slice,
+      maker.leverage,
+    );
+    const taker = take_slice(fill.taker_order_id, fill.qty);
+    settle_fill(
+      fill.taker_user_id,
+      msg.market_id,
+      msg.side,
+      fill.price,
+      fill.qty,
+      taker.slice,
+      taker.leverage,
+    );
+  }
+  if (result.remaining_qty > 0n && !result.rested) {
+    release(msg.order_id);
+  }
   return {
     status: "ok",
     order_id: msg.order_id,
@@ -134,5 +145,4 @@ for (const fill of result.fills) {
     remaining_qty: result.remaining_qty.toString(),
     rested: result.rested,
   };
-  
 }

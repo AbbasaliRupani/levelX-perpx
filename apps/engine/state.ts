@@ -12,6 +12,7 @@ export type Order_margin = {
   user_id: string;
   margin: bigint;
   open_qty: bigint;
+  leverage: bigint;
 };
 export type Balance = { available: bigint; locked: bigint };
 
