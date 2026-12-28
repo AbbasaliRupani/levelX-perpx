@@ -15,7 +15,7 @@ export type Order_margin = {
   leverage: bigint;
 };
 export type Balance = { available: bigint; locked: bigint };
-
+export const seen_order_ids = new Set<string>(); // every order_id ever accepted
 export const orderbooks = new Map<string, Orderbook>(); // key: market_id
 export const balances = new Map<string, Balance>(); // key: user_id
 export const order_margin = new Map<string, Order_margin>(); // new: order_id -> margin it locked

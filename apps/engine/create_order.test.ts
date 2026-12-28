@@ -84,6 +84,20 @@ describe("validation", () => {
     expect(result).toEqual({ status: "error", reason: "market_not_found" });
   });
 
+  test("same order_id twice -> duplicate_order, second does nothing", () => {
+    const { market_id, user_id } = setup(1000n);
+    const order = limit(market_id, user_id, "bid", "10000", "20000", "10");
+    expect(handle_create_order(order).status).toBe("ok");
+    expect(handle_create_order(order)).toEqual({
+      status: "error",
+      reason: "duplicate_order",
+    });
+    expect(balances.get(user_id)).toEqual({
+      available: 980n * USD,
+      locked: 20n * USD,
+    });
+  });
+
   test("leverage 0 -> invalid_order", () => {
     const { market_id, user_id } = setup(1000n);
     const result = handle_create_order(

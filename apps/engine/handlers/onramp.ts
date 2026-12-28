@@ -15,7 +15,7 @@ export function handle_onramp(msg: Onramp_msg): Onramp_result {
   } catch {
     return { status: "error", reason: "invalid_amount" };
   }
-  if (amount <= 0) {
+  if (amount <= 0n) {
     return { status: "error", reason: "invalid_amount" };
   }
 

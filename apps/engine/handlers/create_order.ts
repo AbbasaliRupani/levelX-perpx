@@ -1,5 +1,5 @@
 import { ceil_div, type Side } from "commons";
-import { balances, order_margin, orderbooks } from "../state";
+import { balances, order_margin, orderbooks, seen_order_ids } from "../state";
 import { match_order, type Time_in_force } from "../matching";
 import { market_limit_price } from "../market";
 import { release, settle_fill, take_slice } from "../settlement";
@@ -32,7 +32,8 @@ export type Create_order_result =
         | "market_not_found"
         | "invalid_order"
         | "insufficient_balance"
-        | "no_liquidity";
+        | "no_liquidity"
+        | "duplicate_order"
     };
 
 export function handle_create_order(
@@ -41,6 +42,9 @@ export function handle_create_order(
   const book = orderbooks.get(msg.market_id);
   if (!book) {
     return { status: "error", reason: "market_not_found" };
+  }
+  if(seen_order_ids.has(msg.order_id)){
+    return {status:"error",reason:"duplicate_order"}
   }
   let qty: bigint;
   let leverage: bigint;
@@ -98,6 +102,7 @@ export function handle_create_order(
     open_qty: qty,
     leverage,
   });
+seen_order_ids.add(msg.order_id);
 
   const result = match_order(book, {
     order_id: msg.order_id,
