@@ -1,79 +1,158 @@
 import { createClient } from "redis";
 
-
-const INSTANCE_ID = crypto.randomUUID();
-const REPLY_STREAM = "to-backend" + INSTANCE_ID;
+const REPLY_STREAM = "to-backend:" + crypto.randomUUID();
 const TIMEOUT_MS = 10_000;
 
 const writer = createClient();
 const reader = createClient();
 
-writer.on("error",(err)=>console.error("redis writer error:", err));
-reader.on("error",(err)=>console.error("redis reader error:",err));
+export type Engine_reply= {status : string; reason?:string; [key:string]:unknown};
+export class Engine_timeout extends Error{}
 
-export type Engine_reply = {status:string; reason?:string; [key:string]:unknown};
+const waiting = new Map<string,(reply:Engine_reply)=>void>();
 
-export class Engine_timeout extends Error {}
-
-type Pending ={
-   resolve:(reply:Engine_reply)=>void;
-   reject:(err:Error)=>void;
-   timer: ReturnType<typeof setTimeout>;
-};
-
-const pending = new Map<string,Pending>();
-
-export async function loopback(message:Record<string,string|undefined>):Promise<Engine_reply> {
+export function loopback(message:Record <string,string>):Promise<Engine_reply>{
    const loopback_id = crypto.randomUUID();
 
-   const reply = new Promise<Engine_reply>((resolve,reject)=>{
-      const timer = setTimeout(()=>{
-         pending.delete(loopback_id);
-         reject(new Engine_timeout(`engine did not reply in time for loopback_id: ${loopback_id}`));
-      },TIMEOUT_MS);
-      pending.set(loopback_id,{resolve,reject,timer});
+   return new Promise((resolve,reject)=>{
+      const timer = setTimeout(() => {
+         waiting.delete(loopback_id);
+         reject(new Engine_timeout());
+      }, TIMEOUT_MS);
+
+      waiting.set(loopback_id,(reply)=>{
+         clearTimeout(timer);
+         resolve(reply);
+      });
+
+      writer.xAdd("engine", "*", {...message,loopback_id,reply_to:REPLY_STREAM})
+      .catch((err)=>{
+         clearTimeout(timer);
+         waiting.delete(loopback_id);
+         reject(err);
+      }) ;
    });
-
-   const fields: Record<string,string> = {loopback_id, reply_to: REPLY_STREAM};
-   for(const [key,value] of Object.entries(message)) {
-      if (value !== undefined) fields[key]=value;
-   }
-
-   try{
-      await writer.xAdd("engine","*",fields);
-   }catch(err){
-      const waiting = pending.get(loopback_id);
-      if(waiting){
-         clearTimeout(waiting.timer);
-         pending.delete(loopback_id)
-      }
-      throw err;
-   }
-   return reply;
 }
 
 async function read_replies(){
-   let last_id = "$";
+   let last_id="$";
    while(true){
-      const response = await reader.xRead([{key:REPLY_STREAM,id:last_id}],{BLOCK:0});
-      for (const stream of response ?? []){
-         for(const entry of stream.messages){
-            last_id = entry.id;
-            const waiting = pending.get(entry.message.loopback_id ?? "");
-            if (!waiting) continue;
-            clearTimeout(waiting.timer);
-            pending.delete(entry.message.loopback_id!);
-            waiting.resolve(JSON.parse(entry.message.payload ?? "{}"));
-         }
+      const response= await reader.xRead([{key:REPLY_STREAM,id:last_id}],{BLOCK:0});
+      const entries = response?.[0]?.messages??[];
+
+      for (const entry of entries){
+         last_id = entry.id;
+
+         const id = entry.message.loopback_id;
+         if(!id) continue;
+
+         const deliver = waiting.get(id);
+         if(!deliver) continue;
+
+         waiting.delete(id);
+         deliver(JSON.parse(entry.message.payload ?? "{}"));
       }
    }
 }
 
 export async function start_loopback() {
+   writer.on("error",console.error);
+   reader.on("error",console.error);
    await writer.connect();
    await reader.connect();
-   read_replies;
+   read_replies();
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// import { createClient } from "redis";
+
+
+// const INSTANCE_ID = crypto.randomUUID();
+// const REPLY_STREAM = "to-backend" + INSTANCE_ID;
+// const TIMEOUT_MS = 10_000;
+
+// const writer = createClient();
+// const reader = createClient();
+
+// writer.on("error",(err)=>console.error("redis writer error:", err));
+// reader.on("error",(err)=>console.error("redis reader error:",err));
+
+// export type Engine_reply = {status:string; reason?:string; [key:string]:unknown};
+
+// export class Engine_timeout extends Error {}
+
+// type Pending ={
+//    resolve:(reply:Engine_reply)=>void;
+//    reject:(err:Error)=>void;
+//    timer: ReturnType<typeof setTimeout>;
+// };
+
+// const pending = new Map<string,Pending>();
+
+// export async function loopback(message:Record<string,string|undefined>):Promise<Engine_reply> {
+//    const loopback_id = crypto.randomUUID();
+
+//    const reply = new Promise<Engine_reply>((resolve,reject)=>{
+//       const timer = setTimeout(()=>{
+//          pending.delete(loopback_id);
+//          reject(new Engine_timeout(`engine did not reply in time for loopback_id: ${loopback_id}`));
+//       },TIMEOUT_MS);
+//       pending.set(loopback_id,{resolve,reject,timer});
+//    });
+
+//    const fields: Record<string,string> = {loopback_id, reply_to: REPLY_STREAM};
+//    for(const [key,value] of Object.entries(message)) {
+//       if (value !== undefined) fields[key]=value;
+//    }
+
+//    try{
+//       await writer.xAdd("engine","*",fields);
+//    }catch(err){
+//       const waiting = pending.get(loopback_id);
+//       if(waiting){
+//          clearTimeout(waiting.timer);
+//          pending.delete(loopback_id)
+//       }
+//       throw err;
+//    }
+//    return reply;
+// }
+
+// async function read_replies(){
+//    let last_id = "$";
+//    while(true){
+//       const response = await reader.xRead([{key:REPLY_STREAM,id:last_id}],{BLOCK:0});
+//       for (const stream of response ?? []){
+//          for(const entry of stream.messages){
+//             last_id = entry.id;
+//             const waiting = pending.get(entry.message.loopback_id ?? "");
+//             if (!waiting) continue;
+//             clearTimeout(waiting.timer);
+//             pending.delete(entry.message.loopback_id!);
+//             waiting.resolve(JSON.parse(entry.message.payload ?? "{}"));
+//          }
+//       }
+//    }
+// }
+
+// export async function start_loopback() {
+//    await writer.connect();
+//    await reader.connect();
+//    read_replies;
+// }
 
 
 
