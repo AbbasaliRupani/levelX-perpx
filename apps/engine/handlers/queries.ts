@@ -1,4 +1,4 @@
-import { balances } from "../state";
+import { balances, orderbooks } from "../state";
 
 export function handle_get_balance(msg: { user_id: string }) {
   const balance = balances.get(msg.user_id);
@@ -8,3 +8,9 @@ export function handle_get_balance(msg: { user_id: string }) {
     locked: (balance?.locked ?? 0n).toString(),
   };
 }
+
+export function handle_get_depth(msg: { market_id: string; limit?: string }) {
+    const book = orderbooks.get(msg.market_id);
+    if (!book) {
+        return { status: "error" as const, reason: "market_not_found" };
+    }
