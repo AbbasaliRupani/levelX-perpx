@@ -61,6 +61,9 @@ export async function start_loopback() {
    await writer.connect();
    await reader.connect();
    read_replies();
+
+
+   
 }
 
 
