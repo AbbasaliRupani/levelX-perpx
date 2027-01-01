@@ -11,6 +11,7 @@ import {
   toScaled,
   USD_DECIMALS,
 } from "commons";
+import { engine_error_status } from "./engine_error";
 
 const app = express();
 app.use(express.json());
@@ -95,6 +96,33 @@ app.get("/api/v1/depth", async (req, res) => {
     market_id,
   };
   if (typeof req.query.limit === "string") message.limit = req.query.limit;
+
+  let reply;
+  try {
+    reply = await loopback(message);
+  } catch (err) {
+    res
+      .status(err instanceof Engine_timeout ? 504 : 500)
+      .json({ message: "engine unavailable" });
+    return;
+  }
+  if (reply.status === "error") {
+    res
+      .status(engine_error_status(reply.reason))
+      .json({ message: reply.reason });
+    return;
+  }
+
+  const format = (rows: [string, string][]) =>
+    rows.map(([prisma, q]) => [
+      fromScaled(BigInt(p), PRICE_DECIMALS),
+      fromScaled(BigInt(q), QTY_DECIMALS),
+    ]);
+
+  res.json({
+    bids: format(reply.bids as [string, string][]),
+    asks: format(reply.asks as [string, string][]),
+  });
 });
 
 app.post("/api/v1/onramp", authMiddleware, async (req, res) => {
