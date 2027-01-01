@@ -4,6 +4,7 @@ import { handle_create_market } from "./handlers/create_market";
 import { handle_onramp } from "./handlers/onramp";
 import { handle_create_order } from "./handlers/create_order";
 import { handle_cancel_order } from "./handlers/cancel_order";
+import { handle_get_balance, handle_get_depth } from "./handlers/queries";
 
 const reader = createClient();
 const writer = createClient();
@@ -33,6 +34,15 @@ function parse_side(value: string): Side {
 
 function dispatch(msg: Raw_msg): Reply {
   switch (msg.message_type) {
+    case "get_balance":
+      return handle_get_balance({ user_id: field(msg, "user_id") });
+
+    case "get_depth":
+      return handle_get_depth({
+        market_id: field(msg, "market_id"),
+        limit: msg.limit,
+      });
+
     case "create_market":
       return handle_create_market({ market_id: field(msg, "market_id") });
 
