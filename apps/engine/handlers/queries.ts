@@ -24,4 +24,22 @@ export function handle_get_depth(msg: { market_id: string; limit?: string }) {
   if (!book) {
     return { status: "error" as const, reason: "market_not_found" };
   }
+
+  let limit = 20n;
+  if (msg.limit !== undefined) {
+    try {
+      limit = BigInt(msg.limit);
+    } catch {
+      return { status: "error" as const, reason: "invalid_limit" };
+    }
+  }
+  if (limit < 1n || limit > 100n) {
+    return { status: "error" as const, reason: "invalid_limit" };
+  }
+
+  return {
+    status: "ok" as const,
+    bids: levels(book.bids, Number(limit)),
+    asks: levels(book.asks, Number(limit)),
+  };
 }

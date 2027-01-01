@@ -111,9 +111,9 @@ app.post("/api/v1/onramp", authMiddleware, async (req, res) => {
   console.log(queueLoopbackResponse);
 });
 
-app.post("/api/v1/order", authMiddleware, (req, res) => {
-  const user = req.userId;
-  const { marketId, price, qty, side } = req.body;
+app.post("/api/v1/order", authMiddleware, async (req, res) => {
+  const { market_id, side, type, price, qty, leverage, slippage_bps } =
+    req.body;
 });
 
 app.listen(3000);
