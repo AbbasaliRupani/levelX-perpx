@@ -114,6 +114,8 @@ app.post("/api/v1/onramp", authMiddleware, async (req, res) => {
 app.post("/api/v1/order", authMiddleware, async (req, res) => {
   const { market_id, side, type, price, qty, leverage, slippage_bps } =
     req.body;
+
+    if(typeof market_id !== "string" || (side !== "bid" && side !== "ask")|| (type))
 });
 
 app.listen(3000);
