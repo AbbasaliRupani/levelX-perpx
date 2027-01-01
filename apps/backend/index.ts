@@ -3,8 +3,14 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import { authMiddleware } from "./middleware";
 import { prisma } from "./db";
-import { loopback } from "./loopback";
-import { toScaled, USD_DECIMALS } from "commons";
+import { Engine_timeout, loopback } from "./loopback";
+import {
+  fromScaled,
+  PRICE_DECIMALS,
+  QTY_DECIMALS,
+  toScaled,
+  USD_DECIMALS,
+} from "commons";
 
 const app = express();
 app.use(express.json());
@@ -77,6 +83,20 @@ app.post("/api/v1/admin", async (req, res) => {
   });
 });
 
+app.get("/api/v1/depth", async (req, res) => {
+  const market_id = req.query.market_id;
+  if (typeof market_id !== "string") {
+    res.status(400).json({ message: "marlet_id required" });
+    return;
+  }
+
+  const message: Record<string, string> = {
+    message_type: "get_depth",
+    market_id,
+  };
+  if (typeof req.query.limit === "string") message.limit = req.query.limit;
+});
+
 app.post("/api/v1/onramp", authMiddleware, async (req, res) => {
   const userId = req.userId;
   if (!userId) {
@@ -115,7 +135,84 @@ app.post("/api/v1/order", authMiddleware, async (req, res) => {
   const { market_id, side, type, price, qty, leverage, slippage_bps } =
     req.body;
 
-    if(typeof market_id !== "string" || (side !== "bid" && side !== "ask")|| (type))
+  if (
+    typeof market_id !== "string" ||
+    (side !== "bid" && side !== "ask") ||
+    (type !== "limit" && type !== "market")
+  ) {
+    res.status(400).json({ message: "invalid order" });
+    return;
+  }
+
+  const message: Record<string, string> = {
+    message_type: "create_order",
+    order_id: crypto.randomUUID(),
+    user_id: req.userId!,
+    market_id,
+    side,
+    order_type: type,
+  };
+
+  try {
+    message.qty = toScaled(String(qty).trim(), QTY_DECIMALS).toString();
+    if (type === "limit") {
+      message.price = toScaled(String(price).trim(), PRICE_DECIMALS).toString();
+    } else {
+      message.slippage_bps = String(slippage_bps ?? 100);
+    }
+    if (leverage !== undefined) {
+      message.leverage = String(leverage);
+    }
+  } catch {
+    res.status(400).json({ message: "invalid order" });
+    return;
+  }
+
+  let reply;
+  try {
+    reply = await loopback(message);
+  } catch (err) {
+    res
+      .status(err instanceof Engine_timeout ? 504 : 500)
+      .json({ message: "engine unavailable" });
+    return;
+  }
+  res.json({
+    order_id: reply.order_id,
+    filled_qty: fromScaled(BigInt(reply.filled_qty as string), QTY_DECIMALS),
+    remaining_qty: fromScaled(
+      BigInt(reply.remaining_qty as string),
+      QTY_DECIMALS,
+    ),
+    rested: reply.rested,
+  });
+});
+
+app.post("/api/v1/order/cancel", authMiddleware, async (req, res) => {
+  const { order_id, market_id } = req.body;
+  if (typeof order_id !== "string" || typeof market_id !== "string") {
+    res.status(400).json({ message: "order_id and market_id required" });
+    return;
+  }
+
+  let reply;
+  try {
+    reply = await loopback({
+      message_type: "cancel_order",
+      order_id,
+      market_id,
+      user_id: req.userId!,
+    });
+  } catch (err) {
+    res
+      .status(err instanceof Engine_timeout ? 504 : 500)
+      .json({ message: "engine unavailable" });
+    return;
+  }
+  res.json({
+    available: fromScaled(BigInt(reply.available as string), USD_DECIMALS),
+    locked: fromScaled(BigInt(reply.locked as string), USD_DECIMALS),
+  });
 });
 
 app.listen(3000);
