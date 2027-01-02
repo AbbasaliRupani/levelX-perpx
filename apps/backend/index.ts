@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import { authMiddleware } from "./middleware";
 import { prisma } from "./db";
-import { Engine_timeout, loopback } from "./loopback";
+import { Engine_timeout, loopback, start_loopback } from "./loopback";
 import {
   fromScaled,
   PRICE_DECIMALS,
@@ -58,7 +58,7 @@ app.post("/api/v1/signin", async (req, res) => {
     return;
   }
 
-  const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET!);
+  const token = jwt.sign({ user_id: user.id }, process.env.JWT_SECRET!);
   res.json({ token });
 });
 
@@ -126,8 +126,8 @@ app.get("/api/v1/depth", async (req, res) => {
 });
 
 app.post("/api/v1/onramp", authMiddleware, async (req, res) => {
-  const userId = req.userId;
-  if (!userId) {
+  const user_id = req.user_id;
+  if (!user_id) {
     res.status(401).json({ message: "unauthorized" });
     return;
   }
@@ -152,9 +152,9 @@ app.post("/api/v1/onramp", authMiddleware, async (req, res) => {
     return;
   }
   const queueLoopbackResponse = await loopback({
-    messageType: "onramp",
-    user_id: userId,
-    amount: req.body.amount.toString(),
+    message_type: "onramp",
+    user_id: user_id,
+    amount:scaled.toString(),
   });
   console.log(queueLoopbackResponse);
 });
@@ -175,7 +175,7 @@ app.post("/api/v1/order", authMiddleware, async (req, res) => {
   const message: Record<string, string> = {
     message_type: "create_order",
     order_id: crypto.randomUUID(),
-    user_id: req.userId!,
+    user_id: req.user_id!,
     market_id,
     side,
     order_type: type,
@@ -243,4 +243,5 @@ app.post("/api/v1/order/cancel", authMiddleware, async (req, res) => {
   });
 });
 
+await start_loopback()
 app.listen(3000);

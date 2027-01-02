@@ -127,8 +127,8 @@ async function main() {
       }
     }
 
-    if (msg.loopback_id) {
-      await writer.xAdd("to-backend", "*", {
+    if (msg.loopback_id && msg.reply_to) {
+      await writer.xAdd(msg.reply_to, "*", {
         loopback_id: msg.loopback_id,
         payload: JSON.stringify(result),
       });
